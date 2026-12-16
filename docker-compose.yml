@@ -6,10 +6,6 @@ services:
       dockerfile: Dockerfile
       target: runner
 
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-
     restart: unless-stopped
 
     ports:
