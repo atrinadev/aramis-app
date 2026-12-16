@@ -1,0 +1,371 @@
+@import "tailwindcss";
+
+/* ============================================================
+   Design tokens
+   The whole product is themed through these CSS variables, so the
+   UI library, charts and features never hard-code a colour.
+   ============================================================ */
+:root {
+  /* surfaces */
+  --page: #f5f7fb;
+  --card: #ffffff;
+  --elevated: #ffffff;
+  --field: #f4f6fb;
+  --field-line: #dfe5f0;
+  --line: #e7ecf5;
+  --line-strong: #d4dcea;
+  --sec: #eef2f9;
+  --th: #f7f9fd;
+  --tint: #eef1ff;
+
+  /* text */
+  --fg: #101828;
+  --fg2: #344054;
+  --mute: #667085;
+  --soft: #98a2b3;
+
+  /* brand */
+  --brand: #3c5bf6;
+  --brand-strong: #2b45d6;
+  --brand-soft: #edf0ff;
+  --brand-fg: #ffffff;
+  --tintfg: #2b45d6;
+
+  /* semantic */
+  --ok: #047857;
+  --ok-soft: #e6f7f0;
+  --warn: #b45309;
+  --warn-soft: #fdf3e3;
+  --bad: #d92d20;
+  --bad-soft: #feeceb;
+  --info: #1d4ed8;
+  --info-soft: #e8efff;
+
+  /* charts */
+  --chart-1: #3c5bf6;
+  --chart-2: #12b981;
+  --chart-3: #f59e0b;
+  --chart-4: #8b5cf6;
+  --chart-5: #0ea5e9;
+  --chart-muted: #dfe5f0;
+  --chart-grid: #e7ecf5;
+  --chart-guide: #c3cddd;
+
+  /* skeleton shimmer */
+  --skeleton-shine: rgba(255, 255, 255, 0.55);
+
+  /* elevation & focus */
+  --ring: #3c5bf6;
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 8px 24px -6px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.05);
+  --shadow-lg: 0 24px 48px -12px rgba(16, 24, 40, 0.24);
+}
+
+[data-theme="dark"] {
+  --page: #0b1220;
+  --card: #121b2c;
+  --elevated: #172238;
+  --field: #1a2639;
+  --field-line: #2c3a52;
+  --line: #223048;
+  --line-strong: #33425c;
+  --sec: #1b2739;
+  --th: #162034;
+  --tint: #1b2a52;
+
+  --fg: #f2f6fd;
+  --fg2: #dbe4f2;
+  --mute: #9baec8;
+  --soft: #7e91ac;
+
+  --brand: #6d86ff;
+  --brand-strong: #8b9fff;
+  --brand-soft: #1d2a4d;
+  --brand-fg: #0b1220;
+  --tintfg: #b9c6ff;
+
+  --ok: #34d399;
+  --ok-soft: #0d2c25;
+  --warn: #fbbf24;
+  --warn-soft: #30240e;
+  --bad: #fb7185;
+  --bad-soft: #351722;
+  --info: #93b4ff;
+  --info-soft: #16264a;
+
+  --chart-1: #7c93ff;
+  --chart-2: #34d399;
+  --chart-3: #fbbf24;
+  --chart-4: #b794ff;
+  --chart-5: #38bdf8;
+  --chart-muted: #2a3850;
+  --chart-grid: #223048;
+  --chart-guide: #3c4d69;
+
+  --skeleton-shine: rgba(255, 255, 255, 0.07);
+
+  --ring: #8b9fff;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 10px 28px -8px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 28px 56px -16px rgba(0, 0, 0, 0.7);
+}
+
+@theme inline {
+  --font-sans: var(--font-vazir), "Vazirmatn", Tahoma, sans-serif;
+
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-elevated: var(--elevated);
+  --color-field: var(--field);
+  --color-fieldline: var(--field-line);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-sec: var(--sec);
+  --color-th: var(--th);
+  --color-tint: var(--tint);
+
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-mute: var(--mute);
+  --color-soft: var(--soft);
+
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-fg: var(--brand-fg);
+  --color-tintfg: var(--tintfg);
+
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-muted: var(--chart-muted);
+
+  --color-danger: var(--bad);
+
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--fg);
+    font-family: var(--font-vazir), "Vazirmatn", Tahoma, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::placeholder {
+    color: var(--soft);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ============================================================
+   Small utilities shared by the in-house component library
+   ============================================================ */
+@layer utilities {
+  .scrollbar-slim {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  .scrollbar-slim::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scrollbar-slim::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 9999px;
+  }
+  .scrollbar-slim::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes chart-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-pop {
+  animation: pop 0.18s ease-out;
+}
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out;
+}
+.animate-chart {
+  animation: chart-reveal 0.35s ease-out both;
+}
+
+/* ============================================================
+   SMS composer
+   Variables inside the message body are contenteditable chips.
+   ============================================================ */
+.sms-editor {
+  min-height: 148px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--field-line);
+  border-radius: 0.5rem;
+  background: var(--field);
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 2rem;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.sms-editor:focus {
+  border-color: var(--brand);
+  background: var(--card);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent);
+}
+
+.sms-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--soft);
+  pointer-events: none;
+}
+
+.sms-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0.125rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.5rem;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    filter 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.sms-chip::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-end: 0.3rem;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.sms-chip--pending {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.sms-chip:hover {
+  filter: brightness(0.97);
+  border-color: color-mix(in srgb, var(--brand) 45%, transparent);
+}

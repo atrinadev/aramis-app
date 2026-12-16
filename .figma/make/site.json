@@ -1,0 +1,10 @@
+{
+  "description": "A clinic management dashboard that helps healthcare administrators oversee clinical operations, manage resources, and keep essential workflows organized.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

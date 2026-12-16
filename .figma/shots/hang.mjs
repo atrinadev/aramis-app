@@ -1,0 +1,15 @@
+import { spawn } from "node:child_process";
+const ch = spawn("chromium", ["--headless=new","--no-sandbox","--disable-gpu","--remote-debugging-port=9334","--user-data-dir=/tmp/chr-"+Date.now(),"about:blank"],{stdio:"ignore"});
+await new Promise(r=>setTimeout(r,2500));
+const t = await (await fetch("http://127.0.0.1:9334/json")).json();
+const ws = new WebSocket(t.find(x=>x.type==="page").webSocketDebuggerUrl);
+await new Promise(r=>ws.onopen=r);
+let id=0; const pend=new Map();
+ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.method==="Debugger.paused"){(async()=>{const f=m.params.callFrames[0];const r=await send("Debugger.getScriptSource",{scriptId:f.location.scriptId});const L=(r.scriptSource||"").split("\n");console.log(f.location.lineNumber, L.slice(Math.max(0,f.location.lineNumber-6),f.location.lineNumber+3).join("\n").slice(0,1500));ch.kill();process.exit(0)})()} if(m.id&&pend.has(m.id)){pend.get(m.id)(m.result??m.error);pend.delete(m.id)}};
+const send=(method,params={})=>new Promise(r=>{const i=++id;pend.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
+await send("Debugger.enable");
+await send("Page.navigate",{url:"http://localhost:3000/login"}); await new Promise(r=>setTimeout(r,5000));
+await send("Runtime.evaluate",{expression:`localStorage.setItem("aramis.session",JSON.stringify({name:"x",phone:"1",clinic:"کلینیک ابراز",role:"مدیر کلینیک"}))`});
+await send("Page.navigate",{url:"http://localhost:3000/"}); await new Promise(r=>setTimeout(r,12000));
+const rr=await Promise.race([send("Runtime.evaluate",{expression:"location.href+' ## '+document.body.innerHTML.slice(0,300)+" +' ## '+document.readyState"}),new Promise(r=>setTimeout(()=>r("TIMEOUT"),5000))]);console.log(JSON.stringify(rr).slice(0,500));ws.send(JSON.stringify({id:999,method:"Debugger.pause"}));
+await new Promise(r=>setTimeout(r,8000)); console.log("no pause"); ch.kill(); process.exit(0);

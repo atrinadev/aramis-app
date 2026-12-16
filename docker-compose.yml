@@ -1,0 +1,35 @@
+services:
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+    ports:
+       - "127.0.0.1:5011:5011"
+
+    environment:
+      NODE_ENV: production
+      PORT: 5011
+      HOSTNAME: 0.0.0.0
+
+      DATABASE_URL: ${DATABASE_URL}
+      UPLOAD_DIR: /app/storage/uploads
+
+    volumes:
+      - ./storage/uploads:/app/storage/uploads
+
+    networks:
+      - infrastructure
+      
+
+networks:
+  infrastructure:
+    external: true
