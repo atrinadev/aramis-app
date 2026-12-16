@@ -20,7 +20,6 @@ services:
       PORT: 5011
       HOSTNAME: 0.0.0.0
 
-      DATABASE_URL: ${DATABASE_URL}
       UPLOAD_DIR: /app/storage/uploads
 
     volumes:
@@ -28,7 +27,7 @@ services:
 
     networks:
       - infrastructure
-      
+
 
 networks:
   infrastructure:
