@@ -15,6 +15,7 @@ import { useMutation } from "@/lib/hooks/use-mutation";
 import { useSession } from "@/lib/providers/session-provider";
 import {
   Badge,
+  Button,
   Combobox,
   Field,
   FormGrid,
@@ -69,8 +70,17 @@ export function TransactionForm({
   const queryInvoiceId = search.get("invoiceId") ?? "";
   const querySettlementId = search.get("settlementId") ?? "";
   const querySpecialistId = specialistId ?? search.get("specialistId") ?? "";
-  const inferredDirection: TransactionDirection =
-    querySettlementId || (querySpecialistId && !queryPatientId) ? "out" : defaultDirection;
+  const lockedPatient = Boolean(queryPatientId);
+  const lockedSpecialist = Boolean(querySpecialistId);
+  const contextLocked = lockedPatient || lockedSpecialist;
+  const directionLocked = contextLocked || !canManageOutgoing;
+  const inferredDirection: TransactionDirection = lockedPatient
+    ? "in"
+    : lockedSpecialist
+      ? "out"
+      : querySettlementId || (querySpecialistId && !queryPatientId)
+        ? "out"
+        : defaultDirection;
   const initialDirection: TransactionDirection = canManageOutgoing ? inferredDirection : "in";
 
   const [direction, setDirection] = useState<TransactionDirection>(initialDirection);
@@ -164,6 +174,25 @@ export function TransactionForm({
   );
   const unallocated = Math.max(0, amount - allocatedTotal);
 
+  const outstandingBalance = useMemo(() => {
+    if (direction === "in") {
+      return (invoices.data?.items ?? [])
+        .filter((invoice) => invoice.status !== "cancelled")
+        .reduce((sum, invoice) => sum + invoiceBalance(invoice), 0);
+    }
+    return (settlements.data?.items ?? [])
+      .filter((settlement) => settlement.status !== "cancelled")
+      .reduce((sum, settlement) => sum + settlementTotals(settlement).balance, 0);
+  }, [direction, invoices.data, settlements.data]);
+
+  const personSelected =
+    direction === "in" ? Boolean(values.patientId) : Boolean(values.specialistId);
+
+  const settleEntireBalance = () => {
+    if (outstandingBalance <= 0) return;
+    setValue("amount", String(outstandingBalance));
+  };
+
   const setValue = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: "" }));
@@ -198,6 +227,8 @@ export function TransactionForm({
     const input: TransactionInput = {
       patientId: direction === "in" ? values.patientId : null,
       specialistId: direction === "out" ? values.specialistId : null,
+      contextPatientId: lockedPatient ? values.patientId : undefined,
+      contextSpecialistId: lockedSpecialist ? values.specialistId : undefined,
       occurredAt: values.occurredAt,
       title: values.title.trim(),
       amount,
@@ -238,8 +269,26 @@ export function TransactionForm({
     >
       <FormSection title="اطلاعات تراکنش" description="نوع، طرف حساب، مبلغ و روش پرداخت">
         <FormGrid columns={2}>
-          <Field label="نوع تراکنش" required htmlFor="direction">
-            {canManageOutgoing ? (
+          <Field
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                نوع تراکنش
+                {directionLocked && <Badge tone="neutral">قفل‌شده</Badge>}
+              </span>
+            }
+            required
+            htmlFor="direction"
+            description={
+              lockedPatient
+                ? "از پروفایل مراجع: نوع تراکنش دریافت از مراجع و قابل تغییر نیست."
+                : lockedSpecialist
+                  ? "از پروفایل متخصص: نوع تراکنش پرداخت به متخصص و قابل تغییر نیست."
+                  : !canManageOutgoing
+                    ? "نقش پذیرش فقط مجاز به ثبت دریافت از مراجع است."
+                    : undefined
+            }
+          >
+            {!directionLocked ? (
               <SegmentedTabs
                 ariaLabel="نوع تراکنش"
                 value={direction}
@@ -251,7 +300,8 @@ export function TransactionForm({
               />
             ) : (
               <div className="flex h-10 items-center rounded-lg border border-fieldline bg-field px-3">
-                <TransactionDirectionBadge direction="in" />
+                <TransactionDirectionBadge direction={direction} />
+                <span className="ms-2 text-[11px] text-mute">قابل تغییر نیست</span>
               </div>
             )}
           </Field>
@@ -266,7 +316,20 @@ export function TransactionForm({
           </Field>
 
           {direction === "in" ? (
-            <Field label="مراجع" required error={errors.patientId} htmlFor="patientId">
+            <Field
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  مراجع
+                  {lockedPatient && <Badge tone="neutral">قفل‌شده</Badge>}
+                </span>
+              }
+              required
+              error={errors.patientId}
+              htmlFor="patientId"
+              description={
+                lockedPatient ? "این مراجع از پروفایل انتخاب شده و قابل تغییر نیست." : undefined
+              }
+            >
               <Combobox<Patient>
                 id="patientId"
                 value={values.patientId}
@@ -283,7 +346,7 @@ export function TransactionForm({
                 }}
                 resolveOption={async (id) => patientOption(await patientsApi.get(id))}
                 invalid={Boolean(errors.patientId)}
-                disabled={Boolean(patientId || queryPatientId)}
+                disabled={lockedPatient}
                 onChange={(value, option) => {
                   setPatientName(option?.label ?? "");
                   setValues((current) => ({ ...current, patientId: value }));
@@ -292,7 +355,20 @@ export function TransactionForm({
               />
             </Field>
           ) : (
-            <Field label="متخصص" required error={errors.specialistId} htmlFor="specialistId">
+            <Field
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  متخصص
+                  {lockedSpecialist && <Badge tone="neutral">قفل‌شده</Badge>}
+                </span>
+              }
+              required
+              error={errors.specialistId}
+              htmlFor="specialistId"
+              description={
+                lockedSpecialist ? "این متخصص از پروفایل انتخاب شده و قابل تغییر نیست." : undefined
+              }
+            >
               <Combobox<Specialist>
                 id="specialistId"
                 value={values.specialistId}
@@ -305,7 +381,7 @@ export function TransactionForm({
                 }}
                 resolveOption={async (id) => specialistOption(await specialistsApi.get(id))}
                 invalid={Boolean(errors.specialistId)}
-                disabled={Boolean(querySpecialistId)}
+                disabled={lockedSpecialist}
                 onChange={(value, option) => {
                   setSpecialistName(option?.label ?? "");
                   setValues((current) => ({ ...current, specialistId: value }));
@@ -315,15 +391,47 @@ export function TransactionForm({
             </Field>
           )}
 
-          <Field label="مبلغ (تومان)" required error={errors.amount} htmlFor="amount">
-            <TextInput
-              id="amount"
-              inputMode="numeric"
-              placeholder="۰"
-              value={values.amount}
-              invalid={Boolean(errors.amount)}
-              onChange={(event) => setValue("amount", event.target.value)}
-            />
+          <Field
+            label="مبلغ (تومان)"
+            required
+            error={errors.amount}
+            htmlFor="amount"
+            description={
+              !personSelected
+                ? undefined
+                : outstandingBalance > 0
+                  ? `مانده باز ${direction === "in" ? "فاکتورهای" : "تسویه‌های"} این ${
+                      direction === "in" ? "مراجع" : "متخصص"
+                    }: ${formatMoney(outstandingBalance)}`
+                  : "مانده باز قابل تسویه‌ای برای این شخص وجود ندارد."
+            }
+          >
+            <div className="flex items-center gap-2">
+              <TextInput
+                id="amount"
+                inputMode="numeric"
+                placeholder="۰"
+                value={values.amount}
+                invalid={Boolean(errors.amount)}
+                onChange={(event) => setValue("amount", event.target.value)}
+                className="min-w-0 flex-1"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                disabled={!personSelected || outstandingBalance <= 0}
+                title={
+                  outstandingBalance > 0
+                    ? `پر کردن مبلغ با کل مانده باز (${formatMoney(outstandingBalance)})`
+                    : "مانده باز قابل تسویه‌ای وجود ندارد."
+                }
+                onClick={settleEntireBalance}
+              >
+                تسویه کل مانده
+              </Button>
+            </div>
           </Field>
 
           <Field label="تاریخ" htmlFor="occurredAt">

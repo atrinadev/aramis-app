@@ -23,6 +23,9 @@ export interface TransactionInput {
   patientId?: string | null;
   specialistId?: string | null;
   counterpartyName?: string | null;
+  /** Profile context sent when the form was opened from a locked profile. */
+  contextPatientId?: string;
+  contextSpecialistId?: string;
   occurredAt: string;
   title: string;
   amount: number;
@@ -35,6 +38,7 @@ export interface TransactionInput {
 
 export interface InvoiceInput {
   patientId: string;
+  contextPatientId?: string;
   issuedAt: string;
   dueDate?: string | null;
   appointmentIds: string[];
@@ -42,11 +46,13 @@ export interface InvoiceInput {
   discountValue: number;
   notes?: string;
   allocations?: { transactionId: string; amount: number }[];
+  removeAllocationIds?: string[];
   actor?: string;
 }
 
 export interface SettlementInput {
   specialistId: string;
+  contextSpecialistId?: string;
   periodStart: string;
   periodEnd: string;
   appointmentIds: string[];

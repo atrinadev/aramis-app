@@ -1,165 +1,87 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
-import type { Transaction, TransactionDirection } from "@/lib/api/types";
-import { useQuery } from "@/lib/hooks/use-query";
-import {
-  Badge,
-  Button,
-  DataTable,
-  PageHeader,
-  SearchInput,
-  SegmentedTabs,
-  type Column,
-} from "@/components/ui";
-import { DateCell, MoneyCell } from "@/features/shared/cells";
-import { ListCard } from "@/features/shared/list-card";
-import { TransactionDirectionBadge, TransactionMethodBadge } from "@/features/shared/status";
-import { formatMoney, formatNumber } from "@/lib/format/numbers";
-import { transactionUnallocated } from "@/lib/finance/calculations";
-import { financeApi } from "./api";
+import { useEffect, useState } from "react";
+import { Badge, Button, PageHeader, SegmentedTabs } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { cn } from "@/lib/cn";
+import { TransactionsPanel } from "./transactions-panel";
+import { InvoicesPanel } from "./invoices-panel";
+import { SettlementsPanel } from "./settlements-panel";
 
-/** All actual money movements, with explicit allocation/unallocated amounts. */
-export function FinancialDocs() {
-  const [direction, setDirection] = useState<TransactionDirection>("in");
-  const [q, setQ] = useState("");
+export type FinancialTab = "transactions" | "invoices" | "settlements";
 
-  const { data, isLoading, error, refetch } = useQuery(`financial-docs:${direction}:${q}`, () =>
-    financeApi.transactions({ direction, q }),
-  );
+const TABS: { value: FinancialTab; label: string; icon: "wallet" | "file" | "steth" }[] = [
+  { value: "transactions", label: "تراکنش‌ها", icon: "wallet" },
+  { value: "invoices", label: "فاکتورها", icon: "file" },
+  { value: "settlements", label: "تسویه متخصصان", icon: "steth" },
+];
 
-  const rows = data?.items ?? [];
-  const total = rows.reduce((sum, row) => sum + row.amount, 0);
-  const unallocated = rows.reduce((sum, row) => sum + transactionUnallocated(row), 0);
+const CREATE_ACTIONS: Record<FinancialTab, { href: string; label: string; icon: "plus" }> = {
+  transactions: { href: "/financial-docs/new", label: "ثبت تراکنش", icon: "plus" },
+  invoices: { href: "/invoices/new", label: "صدور فاکتور", icon: "plus" },
+  settlements: { href: "/settlements/new", label: "ایجاد تسویه", icon: "plus" },
+};
 
-  const columns: Column<Transaction>[] = [
-    {
-      id: "number",
-      header: "شماره",
-      cell: (row) => (
-        <Link
-          href={`/financial-docs/transaction/${row.id}`}
-          className="font-medium text-brand hover:underline tabular"
-        >
-          {row.number}
-        </Link>
-      ),
-    },
-    { id: "date", header: "تاریخ", cell: (row) => <DateCell value={row.occurredAt} /> },
-    {
-      id: "title",
-      header: "شرح",
-      cell: (row) => <span className="font-medium text-fg">{row.title}</span>,
-    },
-    {
-      id: "counterparty",
-      header: direction === "in" ? "پرداخت‌کننده" : "دریافت‌کننده",
-      cell: (row) => (
-        <span className="text-fg2">
-          {row.counterpartyName ?? row.patientName ?? row.specialistName ?? "—"}
-        </span>
-      ),
-    },
-    {
-      id: "amount",
-      header: "مبلغ",
-      align: "end",
-      cell: (row) => (
-        <MoneyCell
-          value={row.amount}
-          unit
-          tone={row.direction === "in" ? "positive" : "negative"}
-        />
-      ),
-    },
-    {
-      id: "allocated",
-      header: "تخصیص‌یافته",
-      align: "end",
-      cell: (row) => <MoneyCell value={row.amount - transactionUnallocated(row)} unit />,
-    },
-    {
-      id: "unallocated",
-      header: "بدون تخصیص",
-      align: "end",
-      cell: (row) => {
-        const value = transactionUnallocated(row);
-        return value > 0 ? (
-          <span className="font-medium text-warn tabular">{formatMoney(value)}</span>
-        ) : (
-          <span className="text-ok">کامل</span>
-        );
-      },
-    },
-    { id: "method", header: "روش", cell: (row) => <TransactionMethodBadge method={row.method} /> },
-    {
-      id: "direction",
-      header: "نوع",
-      cell: (row) => <TransactionDirectionBadge direction={row.direction} />,
-    },
-  ];
+/**
+ * Unified financial workspace. All three primary tabs stay mounted so their
+ * independent filters, sorting and pagination survive switching tabs.
+ */
+export function FinancialDocs({ initialTab = "transactions" }: { initialTab?: FinancialTab }) {
+  const [tab, setTab] = useState<FinancialTab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const action = CREATE_ACTIONS[tab];
 
   return (
     <>
       <PageHeader
         title="اسناد مالی"
-        description="دریافت‌ها و پرداخت‌های واقعی کلینیک؛ هر تراکنش می‌تواند به یک یا چند سند تخصیص یابد."
+        description="مدیریت یکپارچه تراکنش‌های واقعی، فاکتورهای مراجعان و تسویه‌های متخصصان در یک فضای کاری."
+        meta={<Badge tone="neutral">دفتر مالی کلینیک</Badge>}
         actions={
-          <Button href="/financial-docs/new" icon="plus">
-            ثبت تراکنش
+          <Button href={action.href} icon={action.icon}>
+            {action.label}
           </Button>
         }
       />
 
-      <ListCard
-        title={direction === "in" ? "دریافت‌ها" : "پرداخت‌ها"}
-        description={
-          data
-            ? `${formatNumber(rows.length)} تراکنش · جمع ${formatMoney(total)} · بدون تخصیص ${formatMoney(unallocated)}`
-            : undefined
-        }
-        toolbar={
-          <>
-            <SegmentedTabs
-              ariaLabel="نوع سند مالی"
-              value={direction}
-              onChange={setDirection}
-              items={[
-                { value: "in", label: "ورودی" },
-                { value: "out", label: "خروجی" },
-              ]}
-            />
-            <SearchInput
-              value={q}
-              onChange={setQ}
-              placeholder="جستجوی شماره، شرح یا طرف حساب…"
-              className="w-[260px]"
-            />
-            {unallocated > 0 && <Badge tone="warning">{formatMoney(unallocated)} بدون تخصیص</Badge>}
-          </>
-        }
-      >
-        <DataTable
-          columns={columns}
-          rows={rows}
-          getRowKey={(row) => row.id}
-          isLoading={isLoading}
-          error={error}
-          onRetry={refetch}
-          maxHeight="max-h-[640px]"
-          minWidth="min-w-[1120px]"
-          empty={
-            <p className="py-12 text-center text-[13px] text-mute">
-              {q
-                ? "سندی با این عبارت پیدا نشد."
-                : direction === "in"
-                  ? "تراکنش ورودی ثبت نشده است."
-                  : "تراکنش خروجی ثبت نشده است."}
-            </p>
-          }
-        />
-      </ListCard>
+      <div className="flex flex-col gap-2">
+        <div className="w-full">
+          <SegmentedTabs
+            ariaLabel="نوع اسناد مالی"
+            fullWidth
+            value={tab}
+            onChange={setTab}
+            items={TABS.map((item) => ({
+              value: item.value,
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon name={item.icon} size={15} />
+                  {item.label}
+                </span>
+              ),
+            }))}
+          />
+        </div>
+        <p className="text-[11.5px] text-mute">
+          هر بخش فیلترها، جستجو، مرتب‌سازی و صفحه‌بندی مستقل خود را حفظ می‌کند.
+        </p>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-5">
+        <div className={cn("min-w-0", tab !== "transactions" && "hidden")}>
+          <TransactionsPanel />
+        </div>
+        <div className={cn("min-w-0", tab !== "invoices" && "hidden")}>
+          <InvoicesPanel />
+        </div>
+        <div className={cn("min-w-0", tab !== "settlements" && "hidden")}>
+          <SettlementsPanel />
+        </div>
+      </div>
     </>
   );
 }

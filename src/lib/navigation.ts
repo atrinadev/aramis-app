@@ -149,18 +149,6 @@ export const NAV_GROUPS: NavGroup[] = [
         roles: ["clinic-admin", "finance"],
       },
       {
-        label: "فاکتورها",
-        href: "/invoices",
-        icon: "file",
-        roles: ["clinic-admin", "finance"],
-      },
-      {
-        label: "تسویه متخصصان",
-        href: "/settlements",
-        icon: "steth",
-        roles: ["clinic-admin", "finance"],
-      },
-      {
         label: "گزارشات مالی",
         href: "/financial-reports",
         icon: "chart",

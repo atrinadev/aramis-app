@@ -1110,6 +1110,42 @@ export const db: {
       allocations: [],
       createdAt: created,
     },
+    {
+      id: "t11",
+      number: "۱۰۱۱",
+      patientId: "p1",
+      patientName: "سارا احمدی",
+      counterpartyName: "سارا احمدی",
+      occurredAt: at(-1, 14, 15),
+      title: "پیش‌پرداخت جلسات",
+      amount: 1_000_000,
+      method: "transfer",
+      invoiceNumber: null,
+      direction: "in",
+      createdBy: "زهرا رضایی",
+      notes: "مبلغ بدون تخصیص برای فاکتورهای بعدی.",
+      allocations: [],
+      createdAt: created,
+    },
+    {
+      id: "t12",
+      number: "۱۰۱۲",
+      patientId: null,
+      patientName: null,
+      specialistId: "s1",
+      specialistName: "سینا کاشی",
+      counterpartyName: "سینا کاشی",
+      occurredAt: at(-1, 15, 0),
+      title: "پیش‌پرداخت تسویه متخصص",
+      amount: 2_000_000,
+      method: "transfer",
+      invoiceNumber: null,
+      direction: "out",
+      createdBy: "امیر کریمی",
+      notes: "مبلغ بدون تخصیص برای تسویه‌های بعدی.",
+      allocations: [],
+      createdAt: created,
+    },
   ] satisfies Transaction[],
 
   settlements: [],
@@ -1564,6 +1600,7 @@ function seedAllocations() {
   );
   for (const transaction of db.transactions) {
     if (transaction.direction !== "out" || !transaction.specialistId) continue;
+    if (!["t9", "t10"].includes(transaction.id)) continue;
     const settlement =
       db.settlements.find(
         (entry) =>

@@ -121,6 +121,7 @@ export function SpecialistPanel({ id, tab = "info" }: { id: string; tab?: Specia
           id={id}
           basePath={base}
           createHref={`${base}/financial/new`}
+          settlementCreateHref={`${base}/financial/settlement/new`}
         />
       )}
       {tab === "services" && <SpecialistServices id={id} />}

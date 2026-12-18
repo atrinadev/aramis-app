@@ -78,7 +78,10 @@ Feature domains: `admins`, `appointments`, `assessments`, `auth`, `dashboard`,
   Never recompute or mutate existing transactions when an invoice/settlement is
   edited. Use `lib/finance/calculations.ts` for all totals/balances/statuses and
   `Invoice.items` / `Settlement.lines` snapshots. Cancellation is soft and must
-  write an audit entry. Prefer session grouping (accordion) for financial docs.
+  write an audit entry. The single financial workspace is `/financial-docs`; new
+  documents start empty and use searchable session/transaction picker modals.
+  Profile-driven creation routes lock the patient/specialist and direction via
+  `contextPatientId` / `contextSpecialistId`, which the mock backend validates.
 - **Queries**: `useQuery(key, fn)` + `useMutation(fn, { invalidate })`. Cache
   keys are namespaced (`"patients:list"`, `"finance:summary:patient:p1"`) and
   invalidated by prefix.

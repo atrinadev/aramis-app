@@ -131,7 +131,16 @@ Financial documents are separate but linked through explicit allocations:
 `lib/finance/calculations.ts` is the single calculation layer (discount, totals,
 balances, statuses, service grouping, specialist share). Both the UI and the
 mock backend import it. `financialAudits` records creation, edits, allocation,
-approval and cancellation; `transactions`/`settlements` are never hard-deleted.
+allocation reversal, approval and cancellation; `transactions`/`settlements` are
+never hard-deleted.
+
+The financial workspace is unified at `/financial-docs`: Transactions (in/out)
+/ Invoices / Settlements tabs stay mounted with independent filters, sorting,
+date ranges and pagination. New documents start empty; sessions and existing
+transactions are added through searchable picker modals so drafts only contain
+explicitly chosen lines/allocations. Profile-based creation forms lock the
+counterparty and direction with visible context badges and backend-validated
+context IDs.
 
 ## Design system
 

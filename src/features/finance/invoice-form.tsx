@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Invoice, Patient, Transaction } from "@/lib/api/types";
+import type { Invoice, Patient, Transaction, TransactionAllocation } from "@/lib/api/types";
 import { useQuery } from "@/lib/hooks/use-query";
 import { useMutation } from "@/lib/hooks/use-mutation";
 import { useSession } from "@/lib/providers/session-provider";
@@ -10,7 +10,6 @@ import {
   Badge,
   Button,
   Card,
-  CardHeader,
   Combobox,
   Field,
   FormGrid,
@@ -20,6 +19,7 @@ import {
   Textarea,
 } from "@/components/ui";
 import { DateField } from "@/components/ui/date-field";
+import { Icon } from "@/components/icons";
 import { FormPage, FormSection, FormSkeleton } from "@/features/shared/form-page";
 import { patientOption } from "@/features/shared/combobox-options";
 import { TransactionMethodBadge } from "@/features/shared/status";
@@ -34,7 +34,13 @@ import {
 import { appointmentsApi } from "@/features/appointments/api";
 import { patientsApi } from "@/features/patients/api";
 import { financeApi, type InvoiceInput } from "./api";
-import { SessionSelector, type SelectableSession } from "./components/session-selector";
+import { SelectedSessionsList } from "./components/selected-sessions-list";
+import type { SelectableSession } from "./components/session-selector";
+import { SessionPickerModal } from "./components/session-picker-modal";
+import {
+  TransactionPickerModal,
+  type TransactionAllocationDraft,
+} from "./components/transaction-picker-modal";
 
 export function InvoiceForm({
   editId,
@@ -60,6 +66,16 @@ export function InvoiceForm({
   return <InvoiceFormInner invoice={detail.data} patientId={patientId} backHref={backHref} />;
 }
 
+function invoiceLineToSession(invoice: Invoice): SelectableSession[] {
+  return invoice.items.map((item) => ({
+    appointmentId: item.appointmentId,
+    serviceTitle: item.serviceTitle,
+    startsAt: item.startsAt,
+    amount: item.amount,
+    specialistName: item.specialistName,
+  }));
+}
+
 function InvoiceFormInner({
   invoice,
   patientId,
@@ -78,24 +94,26 @@ function InvoiceFormInner({
     issuedAt: invoice?.issuedAt ?? new Date().toISOString(),
     dueDate: invoice?.dueDate ?? null,
     notes: invoice?.notes ?? "",
-    discountType: invoice?.discountType ?? "fixed",
+    discountType: invoice?.discountType ?? ("fixed" as "fixed" | "percent"),
     discountValue: invoice ? String(invoice.discountValue) : "0",
   });
-  const [selectedIds, setSelectedIds] = useState<string[]>(
-    invoice?.items.map((item) => item.appointmentId) ?? [],
+  const [selectedSessions, setSelectedSessions] = useState<SelectableSession[]>(
+    invoice ? invoiceLineToSession(invoice) : [],
   );
-  const [allocations, setAllocations] = useState<Record<string, string>>({});
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [transactionsOpen, setTransactionsOpen] = useState(false);
+  const [draftAllocations, setDraftAllocations] = useState<TransactionAllocationDraft[]>([]);
+  const [removedAllocationIds, setRemovedAllocationIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  /* Resolve explicitly supplied profile context. */
   useEffect(() => {
     if (invoice || !values.patientId) return;
     let cancelled = false;
     patientsApi
       .get(values.patientId)
       .then((data) => {
-        if (!cancelled) {
-          setPatientName(data.name);
-        }
+        if (!cancelled) setPatientName(data.name);
       })
       .catch(() => undefined);
     return () => {
@@ -103,8 +121,9 @@ function InvoiceFormInner({
     };
   }, [invoice, values.patientId]);
 
+  /* Eligible sessions are only fetched when the Add Sessions interface opens. */
   const eligible = useQuery(
-    `invoice:eligible:${values.patientId}`,
+    `invoice:eligible:${values.patientId}:${invoice?.id ?? "new"}`,
     () =>
       appointmentsApi.list({
         patientId: values.patientId,
@@ -112,25 +131,20 @@ function InvoiceFormInner({
         status: "done",
         sort: "date-asc",
       }),
-    { enabled: Boolean(values.patientId) },
+    { enabled: sessionsOpen && Boolean(values.patientId) },
   );
 
+  /* Existing patient transactions are needed to resolve current allocations and picker options. */
   const transactions = useQuery(
     `invoice:payments:${values.patientId}`,
     () => financeApi.transactions({ patientId: values.patientId, direction: "in" }),
     { enabled: Boolean(values.patientId) },
   );
 
-  const sessions = useMemo<SelectableSession[]>(() => {
+  const pickerSessions = useMemo<SelectableSession[]>(() => {
     const map = new Map<string, SelectableSession>();
-    for (const item of invoice?.items ?? []) {
-      map.set(item.appointmentId, {
-        appointmentId: item.appointmentId,
-        serviceTitle: item.serviceTitle,
-        startsAt: item.startsAt,
-        amount: item.amount,
-        specialistName: item.specialistName,
-      });
+    for (const item of invoice ? invoiceLineToSession(invoice) : []) {
+      map.set(item.appointmentId, item);
     }
     for (const appointment of eligible.data?.items ?? []) {
       map.set(appointment.id, {
@@ -144,19 +158,53 @@ function InvoiceFormInner({
     return [...map.values()].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   }, [invoice, eligible.data]);
 
-  const selectedSessions = sessions.filter((session) =>
-    selectedIds.includes(session.appointmentId),
+  const invoiceAllocations = useMemo(() => {
+    if (!invoice) return [];
+    return (transactions.data?.items ?? []).flatMap((transaction) =>
+      transaction.allocations
+        .filter(
+          (allocation) =>
+            allocation.documentType === "invoice" && allocation.documentId === invoice.id,
+        )
+        .map((allocation) => ({ allocation, transaction })),
+    );
+  }, [invoice, transactions.data]);
+
+  const removedTotal = invoiceAllocations
+    .filter(({ allocation }) => removedAllocationIds.includes(allocation.id))
+    .reduce((sum, { allocation }) => sum + allocation.amount, 0);
+
+  const activeExistingAllocations = invoiceAllocations.filter(
+    ({ allocation }) => !removedAllocationIds.includes(allocation.id),
   );
+
+  const draftAllocationRows = draftAllocations.flatMap((entry) => {
+    const transaction = transactions.data?.items.find((item) => item.id === entry.transactionId);
+    return transaction ? [{ transaction, amount: entry.amount }] : [];
+  });
+
+  const documentTransactionIds = new Set([
+    ...activeExistingAllocations.map(({ transaction }) => transaction.id),
+    ...draftAllocations.map((entry) => entry.transactionId),
+  ]);
+
+  const eligibleTransactions = useMemo(
+    () =>
+      (transactions.data?.items ?? []).filter(
+        (transaction) =>
+          transactionUnallocated(transaction) > 0 && !documentTransactionIds.has(transaction.id),
+      ),
+    // Recompute when the patient's transactions or current document allocations change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions.data, activeExistingAllocations, draftAllocations],
+  );
+
   const subtotal = selectedSessions.reduce((sum, session) => sum + session.amount, 0);
   const discountValue = Number(toLatinDigits(values.discountValue)) || 0;
   const discount = invoiceDiscountAmount(subtotal, values.discountType, discountValue);
   const total = invoiceFinalAmount(subtotal, values.discountType, discountValue);
-
-  const draftAllocationTotal = Object.values(allocations).reduce(
-    (sum, value) => sum + (Number(toLatinDigits(value)) || 0),
-    0,
-  );
-  const paid = (invoice?.paid ?? 0) + draftAllocationTotal;
+  const draftTotal = draftAllocations.reduce((sum, entry) => sum + entry.amount, 0);
+  const paid = (invoice?.paid ?? 0) - removedTotal + draftTotal;
   const balance = Math.max(0, total - paid);
 
   const setValue = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => {
@@ -167,29 +215,44 @@ function InvoiceFormInner({
   const selectPatient = (id: string, option?: { label: string }) => {
     setValues((current) => ({ ...current, patientId: id }));
     setPatientName(option?.label ?? "");
-    setSelectedIds([]);
-    setAllocations({});
+    setSelectedSessions([]);
+    setDraftAllocations([]);
+    setRemovedAllocationIds([]);
     setErrors({});
+  };
+
+  const removeSession = (appointmentId: string) => {
+    setSelectedSessions((current) =>
+      current.filter((session) => session.appointmentId !== appointmentId),
+    );
+    setErrors((current) => ({ ...current, sessions: "" }));
+  };
+
+  const removeExistingAllocation = (
+    allocation: TransactionAllocation,
+    transaction: Transaction,
+  ) => {
+    setRemovedAllocationIds((current) =>
+      current.includes(allocation.id) ? current : [...current, allocation.id],
+    );
+    setErrors((current) => ({ ...current, allocations: "" }));
+  };
+
+  const removeDraftAllocation = (transactionId: string) => {
+    setDraftAllocations((current) =>
+      current.filter((entry) => entry.transactionId !== transactionId),
+    );
   };
 
   const submit = () => {
     const nextErrors: Record<string, string> = {};
     if (!values.patientId) nextErrors.patientId = "مراجع را انتخاب کنید.";
-    if (selectedIds.length === 0) nextErrors.sessions = "حداقل یک جلسه انتخاب کنید.";
+    if (selectedSessions.length === 0) nextErrors.sessions = "حداقل یک جلسه به فاکتور اضافه کنید.";
     if (values.discountType === "percent" && discountValue > 100)
       nextErrors.discountValue = "درصد تخفیف نمی‌تواند بیشتر از ۱۰۰ باشد.";
     if (paid > total) nextErrors.allocations = "مجموع پرداخت‌ها نمی‌تواند از مبلغ فاکتور بیشتر باشد.";
-    if (invoice && invoice.paid > total)
+    if (invoice && paid - draftTotal > total)
       nextErrors.sessions = "مبلغ فاکتور از پرداخت‌های ثبت‌شده کمتر است.";
-
-    for (const [transactionId, raw] of Object.entries(allocations)) {
-      const amount = Number(toLatinDigits(raw)) || 0;
-      if (amount <= 0) continue;
-      const transaction = transactions.data?.items.find((item) => item.id === transactionId);
-      if (transaction && amount > transactionUnallocated(transaction)) {
-        nextErrors.allocations = "مبلغ تخصیص از مانده یکی از تراکنش‌ها بیشتر است.";
-      }
-    }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
@@ -199,19 +262,19 @@ function InvoiceFormInner({
 
     const payload: InvoiceInput = {
       patientId: values.patientId,
+      contextPatientId: lockedPatient ? values.patientId : undefined,
       issuedAt: values.issuedAt,
       dueDate: values.dueDate,
-      appointmentIds: selectedIds,
+      appointmentIds: selectedSessions.map((session) => session.appointmentId),
       discountType: values.discountType,
       discountValue,
       notes: values.notes,
       actor: session?.user.name ?? "کاربر سیستم",
-      allocations: Object.entries(allocations)
-        .map(([transactionId, raw]) => ({
-          transactionId,
-          amount: Number(toLatinDigits(raw)) || 0,
-        }))
-        .filter((entry) => entry.amount > 0),
+      allocations: draftAllocations.map((entry) => ({
+        transactionId: entry.transactionId,
+        amount: entry.amount,
+      })),
+      removeAllocationIds: removedAllocationIds,
     };
 
     void mutation.run(payload);
@@ -237,16 +300,20 @@ function InvoiceFormInner({
     },
   );
 
+  const newTransactionHref = `/financial-docs/new?patientId=${values.patientId}${
+    invoice ? `&invoiceId=${invoice.id}` : ""
+  }`;
+
   return (
     <FormPage
       title={invoice ? `ویرایش فاکتور ${invoice.number}` : "صدور فاکتور"}
       description={
         invoice
-          ? "جلسات، تخفیف و پرداخت‌های فاکتور را ویرایش کنید؛ تراکنش‌های قبلی دست‌نخورده می‌مانند."
-          : "جلسات انجام‌شده را انتخاب کنید، تخفیف بدهید و در صورت نیاز پرداخت‌ها را تخصیص دهید."
+          ? "جلسات، تخفیف و تخصیص پرداخت‌های فاکتور را ویرایش کنید؛ تراکنش‌های قبلی حفظ می‌شوند."
+          : "سند را خالی شروع کنید، جلسات دلخواه را اضافه کنید و در صورت نیاز تراکنش‌های موجود را تخصیص دهید."
       }
       breadcrumb={[
-        { label: "فاکتورها", href: backHref },
+        { label: "اسناد مالی", href: "/financial-docs" },
         { label: invoice ? invoice.number : "فاکتور جدید" },
       ]}
       onSubmit={submit}
@@ -254,9 +321,22 @@ function InvoiceFormInner({
       pending={mutation.isPending}
       submitLabel={invoice ? "ذخیره تغییرات" : "ایجاد فاکتور"}
     >
-      <FormSection title="اطلاعات فاکتور" description="مراجع، تاریخ صدور و سررسید">
+      <FormSection title="اطلاعات فاکتور" description="مراجع، تاریخ صدور، سررسید و یادداشت">
         <FormGrid columns={2}>
-          <Field label="مراجع" required error={errors.patientId} htmlFor="invoice-patient">
+          <Field
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                مراجع
+                {lockedPatient && <Badge tone="neutral">قفل‌شده</Badge>}
+              </span>
+            }
+            required
+            error={errors.patientId}
+            htmlFor="invoice-patient"
+            description={
+              lockedPatient ? "این مراجع از پروفایل یا سند فعلی آمده و قابل تغییر نیست." : undefined
+            }
+          >
             <Combobox<Patient>
               id="invoice-patient"
               value={values.patientId}
@@ -315,64 +395,119 @@ function InvoiceFormInner({
       </FormSection>
 
       <FormSection
-        title="خدمات و جلسات"
-        description="فقط جلسات انجام‌شده و صورت‌حساب‌نشده قابل انتخاب هستند. جلسات بر اساس نوع خدمت گروه‌بندی شده‌اند."
+        title="جلسات سند"
+        description="سند به‌صورت خالی شروع می‌شود. جلسات واجد شرایط را از پنجره انتخاب جستجو و اضافه کنید."
       >
-        <SessionSelector
-          sessions={sessions}
-          selectedIds={selectedIds}
-          onChange={setSelectedIds}
-          mode="invoice"
-          emptyText={
-            values.patientId
-              ? "جلسه انجام‌شده و صورت‌حساب‌نشده‌ای برای این مراجع وجود ندارد."
-              : "ابتدا مراجع را انتخاب کنید."
-          }
-        />
+        {selectedSessions.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line bg-field/30 px-4 py-10 text-center">
+            <span className="flex size-11 items-center justify-center rounded-xl bg-sec text-soft">
+              <Icon name="calendar" size={20} />
+            </span>
+            <div className="flex flex-col gap-1">
+              <p className="text-[13px] font-medium text-fg2">
+                هنوز جلسه‌ای به این فاکتور اضافه نشده است.
+              </p>
+              <p className="text-[12px] text-mute">
+                {values.patientId
+                  ? "جلسات انجام‌شده و صورت‌حساب‌نشده این مراجع را انتخاب کنید."
+                  : "ابتدا مراجع را انتخاب کنید تا جلسات قابل افزودن مشخص شوند."}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              icon="plus"
+              disabled={!values.patientId}
+              onClick={() => setSessionsOpen(true)}
+            >
+              افزودن جلسه
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-field/40 px-3.5 py-3">
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-fg2">
+                <Badge tone="brand">{selectedSessions.length} جلسه در سند</Badge>
+                <span className="text-mute">جمع جلسات:</span>
+                <span className="font-semibold text-fg tabular">{formatMoney(subtotal)}</span>
+                <span className="text-[11px] text-soft">(برای حذف، جلسه را باز کنید)</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon="plus"
+                onClick={() => setSessionsOpen(true)}
+              >
+                مدیریت جلسات
+              </Button>
+            </div>
+            <SelectedSessionsList
+              sessions={selectedSessions}
+              mode="invoice"
+              onRemove={removeSession}
+            />
+          </>
+        )}
         {errors.sessions && <p className="text-[12px] text-bad">{errors.sessions}</p>}
       </FormSection>
 
       <FormSection
-        title="پرداخت‌ها و تخصیص تراکنش‌ها"
-        description="انتخاب تراکنش به معنی تخصیص کل مبلغ نیست؛ مبلغ هر تخصیص را مشخص کنید."
+        title="تراکنش‌های تخصیص‌یافته"
+        description="فقط تراکنش‌های موجود با مانده بدون تخصیص را می‌توانید به این فاکتور تخصیص دهید."
       >
-        <div className="overflow-hidden rounded-xl border border-line">
-          <table className="w-full min-w-[760px] text-[12.5px]">
-            <thead className="bg-sec text-[11px] text-mute">
-              <tr>
-                <th className="px-3 py-2 text-start font-medium">شماره</th>
-                <th className="px-3 py-2 text-start font-medium">تاریخ</th>
-                <th className="px-3 py-2 text-start font-medium">روش</th>
-                <th className="px-3 py-2 text-end font-medium">مبلغ تراکنش</th>
-                <th className="px-3 py-2 text-end font-medium">تخصیص‌یافته</th>
-                <th className="px-3 py-2 text-end font-medium">مانده</th>
-                <th className="px-3 py-2 text-start font-medium">تخصیص به این فاکتور</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(transactions.data?.items ?? []).map((transaction) => {
-                const allocatedToInvoice =
-                  invoice?.items.length &&
-                  transaction.allocations
-                    .filter(
-                      (allocation) =>
-                        allocation.documentType === "invoice" &&
-                        allocation.documentId === invoice.id,
-                    )
-                    .reduce((sum, allocation) => sum + allocation.amount, 0);
-                const unallocated = transactionUnallocated(transaction);
-                const maxForRow = Math.max(
-                  0,
-                  Math.min(
-                    unallocated,
-                    total -
-                      (invoice?.paid ?? 0) -
-                      (draftAllocationTotal -
-                        (Number(toLatinDigits(allocations[transaction.id] ?? "")) || 0)),
-                  ),
-                );
-                return (
-                  <tr key={transaction.id} className="border-t border-line">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-field/40 px-3.5 py-3">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-fg2">
+            <Badge tone={paid > 0 ? "success" : "neutral"}>
+              {paid > 0 ? `پرداخت‌شده: ${formatMoney(paid)}` : "بدون پرداخت تخصیص‌یافته"}
+            </Badge>
+            {eligibleTransactions.length === 0 && values.patientId && (
+              <span className="text-[11.5px] text-mute">
+                تراکنش واجد شرایطی با مانده بدون تخصیص برای این مراجع وجود ندارد.
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {eligibleTransactions.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon="wallet"
+                disabled={balance <= 0 || total <= 0}
+                onClick={() => setTransactionsOpen(true)}
+              >
+                تخصیص تراکنش موجود
+              </Button>
+            )}
+            <Button
+              href={values.patientId ? newTransactionHref : undefined}
+              variant="outline"
+              size="sm"
+              icon="plus"
+              disabled={!values.patientId}
+            >
+              ایجاد تراکنش جدید
+            </Button>
+          </div>
+        </div>
+
+        {(activeExistingAllocations.length > 0 || draftAllocationRows.length > 0) && (
+          <div className="scrollbar-slim overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[860px] text-[12.5px]">
+              <thead className="bg-sec text-[11px] text-mute">
+                <tr>
+                  <th className="px-3 py-2 text-start font-medium">شماره تراکنش</th>
+                  <th className="px-3 py-2 text-start font-medium">تاریخ</th>
+                  <th className="px-3 py-2 text-start font-medium">روش</th>
+                  <th className="px-3 py-2 text-end font-medium">مبلغ تراکنش</th>
+                  <th className="px-3 py-2 text-end font-medium">مبلغ تخصیص‌یافته</th>
+                  <th className="px-3 py-2 text-end font-medium">حذف تخصیص</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeExistingAllocations.map(({ allocation, transaction }) => (
+                  <tr key={allocation.id} className="border-t border-line">
                     <td className="px-3 py-2 font-medium text-fg tabular">{transaction.number}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-fg2">
                       {formatDate(transaction.occurredAt)}
@@ -380,62 +515,68 @@ function InvoiceFormInner({
                     <td className="px-3 py-2">
                       <TransactionMethodBadge method={transaction.method} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-end tabular">
+                    <td className="whitespace-nowrap px-3 py-2 text-end text-fg2 tabular">
                       {formatMoney(transaction.amount, { unit: false })}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-end text-fg2 tabular">
-                      {formatMoney(allocatedToInvoice || 0, { unit: false })}
+                    <td className="whitespace-nowrap px-3 py-2 text-end font-medium text-fg tabular">
+                      {formatMoney(allocation.amount, { unit: false })}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-end text-fg2 tabular">
-                      {formatMoney(unallocated, { unit: false })}
-                    </td>
-                    <td className="px-3 py-2">
-                      {unallocated > 0 && invoice?.status !== "cancelled" ? (
-                        <div className="flex items-center gap-2">
-                          <TextInput
-                            aria-label={`مبلغ تخصیص از تراکنش ${transaction.number}`}
-                            inputMode="numeric"
-                            value={allocations[transaction.id] ?? ""}
-                            placeholder="۰"
-                            onChange={(event) =>
-                              setAllocations((current) => ({
-                                ...current,
-                                [transaction.id]: event.target.value,
-                              }))
-                            }
-                            className="h-8 w-[120px]"
-                          />
-                          <span className="text-[10.5px] text-soft">
-                            حداکثر {formatMoney(maxForRow, { unit: false })}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-mute">
-                          {allocatedToInvoice ? "تخصیص ثبت‌شده" : "—"}
-                        </span>
-                      )}
+                    <td className="px-3 py-2 text-end">
+                      <button
+                        type="button"
+                        aria-label={`حذف تخصیص تراکنش ${transaction.number}`}
+                        onClick={() => removeExistingAllocation(allocation, transaction)}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-bad transition hover:bg-bad-soft"
+                      >
+                        <Icon name="x" size={11} />
+                        حذف تخصیص
+                      </button>
                     </td>
                   </tr>
-                );
-              })}
-              {(transactions.data?.items.length ?? 0) === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-3 py-10 text-center text-[12.5px] text-mute">
-                    تراکنش ورودی برای این مراجع ثبت نشده است. ابتدا یک تراکنش ثبت کنید.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                ))}
+                {draftAllocationRows.map(({ transaction, amount }) => (
+                  <tr
+                    key={`draft-${transaction.id}`}
+                    className="border-t border-line bg-brand-soft/20"
+                  >
+                    <td className="px-3 py-2 font-medium text-fg tabular">{transaction.number}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-fg2">
+                      {formatDate(transaction.occurredAt)}
+                    </td>
+                    <td className="px-3 py-2">
+                      <TransactionMethodBadge method={transaction.method} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-end text-fg2 tabular">
+                      {formatMoney(transaction.amount, { unit: false })}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-end font-medium text-fg tabular">
+                      {formatMoney(amount, { unit: false })}
+                    </td>
+                    <td className="px-3 py-2 text-end">
+                      <button
+                        type="button"
+                        aria-label={`حذف تخصیص تراکنش ${transaction.number}`}
+                        onClick={() => removeDraftAllocation(transaction.id)}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-bad transition hover:bg-bad-soft"
+                      >
+                        <Icon name="x" size={11} />
+                        حذف تخصیص
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {errors.allocations && <p className="text-[12px] text-bad">{errors.allocations}</p>}
-        <div className="flex flex-wrap items-center gap-2 text-[12px] text-mute">
-          <span>جمع تخصیص‌های جدید:</span>
-          <span className="font-semibold text-fg tabular">{formatMoney(draftAllocationTotal)}</span>
-          <Button href="/financial-docs/new" variant="link" size="sm" iconEnd="left">
-            ثبت تراکنش جدید
-          </Button>
-        </div>
+        {eligibleTransactions.length === 0 && values.patientId && paid === 0 && (
+          <p className="flex items-center gap-1.5 text-[11.5px] text-mute">
+            <Icon name="info" size={13} className="text-soft" />
+            اگر پرداختی ثبت نشده، ابتدا تراکنش ورودی جدید ایجاد کنید و سپس آن را به فاکتور تخصیص
+            دهید.
+          </p>
+        )}
       </FormSection>
 
       <FormSection
@@ -479,7 +620,7 @@ function InvoiceFormInner({
 
           <Card className="flex flex-col gap-2 p-4 text-[13px]">
             <div className="flex items-center justify-between">
-              <span className="text-mute">جمع خدمات</span>
+              <span className="text-mute">جمع خدمات ({selectedSessions.length} جلسه)</span>
               <span className="font-medium text-fg tabular">{formatMoney(subtotal)}</span>
             </div>
             <div className="flex items-center justify-between">
@@ -498,12 +639,46 @@ function InvoiceFormInner({
               <span className="text-mute">مانده</span>
               <span className="font-semibold text-bad tabular">{formatMoney(balance)}</span>
             </div>
-            <Badge tone={balance === 0 ? "success" : paid > 0 ? "warning" : "danger"}>
-              {balance === 0 ? "تسویه کامل" : paid > 0 ? "پرداخت جزئی" : "پرداخت نشده"}
+            <Badge
+              tone={
+                total <= 0 ? "neutral" : balance === 0 ? "success" : paid > 0 ? "warning" : "danger"
+              }
+            >
+              {total <= 0
+                ? "بدون جلسه"
+                : balance === 0
+                  ? "تسویه کامل"
+                  : paid > 0
+                    ? "پرداخت جزئی"
+                    : "پرداخت نشده"}
             </Badge>
           </Card>
         </div>
       </FormSection>
+
+      <SessionPickerModal
+        open={sessionsOpen}
+        onClose={() => setSessionsOpen(false)}
+        onConfirm={setSelectedSessions}
+        sessions={pickerSessions}
+        selectedIds={selectedSessions.map((session) => session.appointmentId)}
+        mode="invoice"
+        loading={eligible.isLoading || (sessionsOpen && !eligible.data && !eligible.error)}
+        error={eligible.error}
+        onRetry={eligible.refetch}
+      />
+
+      <TransactionPickerModal
+        open={transactionsOpen}
+        onClose={() => setTransactionsOpen(false)}
+        onConfirm={(entries) => setDraftAllocations((current) => [...current, ...entries])}
+        transactions={eligibleTransactions}
+        mode="invoice"
+        maxTotal={balance}
+        loading={transactions.isLoading}
+        error={transactions.error}
+        onRetry={transactions.refetch}
+      />
     </FormPage>
   );
 }

@@ -119,6 +119,27 @@ export function isSameDay(a: ISODateString | Date, b: ISODateString | Date): boo
   );
 }
 
+/** Inclusive local-day check used by financial date-range filters. */
+export function isInDateRange(
+  value: ISODateString | Date,
+  from?: ISODateString | null,
+  to?: ISODateString | null,
+): boolean {
+  const time = (value instanceof Date ? value : parseISO(value)).getTime();
+  if (Number.isNaN(time)) return false;
+  if (from) {
+    const start = parseISO(from);
+    start.setHours(0, 0, 0, 0);
+    if (time < start.getTime()) return false;
+  }
+  if (to) {
+    const end = parseISO(to);
+    end.setHours(23, 59, 59, 999);
+    if (time > end.getTime()) return false;
+  }
+  return true;
+}
+
 /** Long, human friendly "today" label used in page headers. */
 export function todayLabel(): string {
   const now = new Date();

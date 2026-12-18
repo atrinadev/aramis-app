@@ -4,6 +4,7 @@ import { SpecialistPanel } from "./specialist-panel";
 import { SpecialistsList } from "./specialists-list";
 import { ServiceForm } from "./service-form";
 import { InvoiceView } from "@/features/finance/invoice-view";
+import { SettlementForm } from "@/features/finance/settlement-form";
 import { TransactionForm } from "@/features/finance/transaction-form";
 import { TransactionView } from "@/features/finance/transaction-view";
 
@@ -29,6 +30,12 @@ export const specialistRoutes: RouteDefinition[] = [
         defaultDirection="out"
         defaultTitle="تسویه سهم متخصص"
       />
+    ),
+  },
+  {
+    pattern: "specialists/:id/financial/settlement/new",
+    render: ({ id }) => (
+      <SettlementForm specialistId={id} backHref={`/specialists/${id}/financial`} />
     ),
   },
   {

@@ -34,6 +34,7 @@ export function FinancialSummaryPanel({
   basePath,
   createHref,
   invoiceCreateHref,
+  settlementCreateHref,
 }: {
   scope: "patient" | "specialist";
   id: string;
@@ -41,6 +42,7 @@ export function FinancialSummaryPanel({
   basePath: string;
   createHref: string;
   invoiceCreateHref?: string;
+  settlementCreateHref?: string;
 }) {
   const { data, isLoading, error, refetch } = useQuery(`finance:summary:${scope}:${id}`, () =>
     financeApi.summary(scope, id),
@@ -263,7 +265,12 @@ export function FinancialSummaryPanel({
                 صدور فاکتور
               </Button>
             ) : scope === "specialist" ? (
-              <Button href="/settlements/new" variant="outline" size="sm" icon="plus">
+              <Button
+                href={settlementCreateHref ?? "/settlements/new"}
+                variant="outline"
+                size="sm"
+                icon="plus"
+              >
                 ایجاد تسویه
               </Button>
             ) : undefined

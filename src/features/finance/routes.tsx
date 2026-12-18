@@ -3,9 +3,7 @@ import { FinancialDocs } from "./financial-docs";
 import { FinancialReports } from "./financial-reports";
 import { InvoiceForm } from "./invoice-form";
 import { InvoiceView } from "./invoice-view";
-import { InvoicesList } from "./invoices-list";
 import { SettlementForm } from "./settlement-form";
-import { SettlementsList } from "./settlements-list";
 import { SettlementView } from "./settlement-view";
 import { TransactionForm } from "./transaction-form";
 import { TransactionView } from "./transaction-view";
@@ -18,7 +16,7 @@ export const financeRoutes: RouteDefinition[] = [
     render: ({ id }) => <TransactionView id={id} backHref="/financial-docs" />,
   },
   { pattern: "financial-reports", render: () => <FinancialReports /> },
-  { pattern: "invoices", render: () => <InvoicesList /> },
+  { pattern: "invoices", render: () => <FinancialDocs initialTab="invoices" /> },
   { pattern: "invoices/new", render: () => <InvoiceForm /> },
   {
     pattern: "invoices/:id",
@@ -27,7 +25,7 @@ export const financeRoutes: RouteDefinition[] = [
     ),
   },
   { pattern: "invoices/:id/edit", render: ({ id }) => <InvoiceForm editId={id} /> },
-  { pattern: "settlements", render: () => <SettlementsList /> },
+  { pattern: "settlements", render: () => <FinancialDocs initialTab="settlements" /> },
   { pattern: "settlements/new", render: () => <SettlementForm /> },
   { pattern: "settlements/:id", render: ({ id }) => <SettlementView id={id} /> },
 ];

@@ -911,6 +911,8 @@ const ROUTES: Route[] = [
     handler: ({ body }) => {
       const patient = db.patients.find((entry) => entry.id === body.patientId);
       if (!patient) throw new ApiError(400, "مراجع فاکتور را انتخاب کنید.");
+      if (body.contextPatientId && String(body.contextPatientId) !== patient.id)
+        throw new ApiError(400, "فاکتور باید برای مراجع انتخاب‌شده از پروفایل ایجاد شود.");
       const appointmentIds = Array.isArray(body.appointmentIds)
         ? body.appointmentIds.map(String)
         : [];
@@ -1019,6 +1021,8 @@ const ROUTES: Route[] = [
       );
       if (!item) throw new ApiError(404, "فاکتور پیدا نشد.");
       if (item.status === "cancelled") throw new ApiError(400, "فاکتور لغو شده قابل ویرایش نیست.");
+      if (body.contextPatientId && String(body.contextPatientId) !== item.patientId)
+        throw new ApiError(400, "این فاکتور به مراجع دیگری تعلق دارد.");
 
       if (body.issuedAt !== undefined) item.issuedAt = String(body.issuedAt);
       if (body.dueDate !== undefined) item.dueDate = body.dueDate ? String(body.dueDate) : null;
@@ -1074,6 +1078,52 @@ const ROUTES: Route[] = [
       );
       if (paidFromAllocations > item.total)
         throw new ApiError(400, "مبلغ فاکتور نمی‌تواند از مجموع پرداخت‌های تخصیص‌یافته کمتر باشد.");
+
+      const removeIds = new Set(
+        Array.isArray(body.removeAllocationIds) ? body.removeAllocationIds.map(String) : [],
+      );
+      const removals: {
+        transaction: Transaction;
+        allocation: TransactionAllocation;
+      }[] = [];
+      let removedTotal = 0;
+      if (removeIds.size > 0) {
+        for (const transaction of db.transactions) {
+          for (const allocation of transaction.allocations) {
+            if (
+              allocation.documentType === "invoice" &&
+              allocation.documentId === item.id &&
+              removeIds.has(allocation.id)
+            ) {
+              removals.push({ transaction, allocation });
+              removedTotal += allocation.amount;
+            }
+          }
+        }
+      }
+      if (paidFromAllocations - removedTotal > item.total)
+        throw new ApiError(400, "پس از حذف تخصیص‌ها، پرداخت‌های باقی‌مانده از مبلغ فاکتور بیشتر است.");
+      for (const { transaction, allocation } of removals) {
+        transaction.allocations = transaction.allocations.filter(
+          (entry) => entry.id !== allocation.id,
+        );
+        financialAudit(
+          "invoice",
+          item.id,
+          item.number,
+          "updated",
+          `تخصیص مبلغ ${allocation.amount.toLocaleString("fa-IR")} تومان از تراکنش ${transaction.number} لغو شد.`,
+          String(body.actor ?? "کاربر سیستم"),
+        );
+        financialAudit(
+          "transaction",
+          transaction.id,
+          transaction.number,
+          "updated",
+          `تخصیص به فاکتور ${item.number} لغو شد؛ مبلغ در مانده بدون تخصیص تراکنش قرار گرفت.`,
+          String(body.actor ?? "کاربر سیستم"),
+        );
+      }
 
       const allocations = Array.isArray(body.allocations)
         ? (body.allocations as { transactionId?: string; amount?: number }[])
@@ -1155,6 +1205,14 @@ const ROUTES: Route[] = [
         throw new ApiError(400, "مبلغ تراکنش باید بزرگ‌تر از صفر باشد.");
       const patient = db.patients.find((p) => p.id === body.patientId) ?? null;
       const specialist = db.specialists.find((s) => s.id === body.specialistId) ?? null;
+      if (body.contextPatientId) {
+        if (direction !== "in" || patient?.id !== String(body.contextPatientId))
+          throw new ApiError(400, "تراکنش باید از نوع دریافت و برای همین مراجع باشد.");
+      }
+      if (body.contextSpecialistId) {
+        if (direction !== "out" || specialist?.id !== String(body.contextSpecialistId))
+          throw new ApiError(400, "تراکنش باید از نوع پرداخت و برای همین متخصص باشد.");
+      }
       const actor = String(body.createdBy ?? "کاربر سیستم");
 
       const entries = Array.isArray(body.allocations)
@@ -1188,6 +1246,8 @@ const ROUTES: Route[] = [
             (entry) => entry.id === documentId || entry.number === documentId,
           );
           if (!invoice) throw new ApiError(404, "فاکتور مقصد پیدا نشد.");
+          if (body.contextPatientId && invoice.patientId !== String(body.contextPatientId))
+            throw new ApiError(400, "فاکتور مقصد به مراجع انتخاب‌شده تعلق ندارد.");
           if (direction !== "in")
             throw new ApiError(400, "فاکتور فقط با تراکنش ورودی تسویه می‌شود.");
           if (invoice.status === "cancelled") throw new ApiError(400, "فاکتور لغو شده است.");
@@ -1198,6 +1258,11 @@ const ROUTES: Route[] = [
             (entry) => entry.id === documentId || entry.number === documentId,
           );
           if (!settlement) throw new ApiError(404, "تسویه مقصد پیدا نشد.");
+          if (
+            body.contextSpecialistId &&
+            settlement.specialistId !== String(body.contextSpecialistId)
+          )
+            throw new ApiError(400, "تسویه مقصد به متخصص انتخاب‌شده تعلق ندارد.");
           if (direction !== "out")
             throw new ApiError(400, "تسویه فقط با تراکنش خروجی پرداخت می‌شود.");
           if (settlement.status === "cancelled") throw new ApiError(400, "تسویه لغو شده است.");
@@ -1312,6 +1377,8 @@ const ROUTES: Route[] = [
     handler: ({ body }) => {
       const specialist = db.specialists.find((entry) => entry.id === body.specialistId);
       if (!specialist) throw new ApiError(400, "متخصص تسویه را انتخاب کنید.");
+      if (body.contextSpecialistId && String(body.contextSpecialistId) !== specialist.id)
+        throw new ApiError(400, "تسویه باید برای متخصص انتخاب‌شده از پروفایل ایجاد شود.");
       const appointmentIds = Array.isArray(body.appointmentIds)
         ? body.appointmentIds.map(String)
         : [];

@@ -617,8 +617,11 @@ only checks 2xx and parses the body), `204` for deletes.
   `serviceTitle`; only done, uninvoiced appointments are selectable.
 - Create/update invoice body: `patientId`, `issuedAt`, `dueDate?`,
   `appointmentIds[]`, `discountType`, `discountValue`, `notes?`, optional new
-  `allocations: [{ transactionId, amount }]`. Removing a session releases it from
-  the invoice but never deletes the appointment. Cancelling is a soft status
+  `allocations: [{ transactionId, amount }]`, optional `removeAllocationIds[]`,
+  and optional `contextPatientId` when opened from a patient profile. Removing a
+  session releases it from the invoice but never deletes the appointment.
+  Removing an allocation reverses only the allocation row; the transaction stays
+  intact and its unallocated balance rises again. Cancelling is a soft status
   change and preserves all history.
 - **Transaction** is a single model for both directions; `allocations[]` is the
   explicit link to invoices or settlements. Number, counterparty, method
@@ -627,19 +630,46 @@ only checks 2xx and parses the body), `204` for deletes.
   them.
 - Create transaction body: `direction`, `patientId?`, `specialistId?`,
   `counterpartyName?`, `occurredAt`, `title`, `amount`, `method`, `notes?`,
-  `createdBy?`, `allocations: [{ documentType: "invoice"|"settlement", documentId, amount }]`.
-  Validation rejects allocation beyond the transaction's unallocated amount or the
-  document's outstanding balance, and the total allocation cannot exceed the
-  transaction amount.
+  `createdBy?`, `contextPatientId?` / `contextSpecialistId?` (locked profile
+  context), `allocations: [{ documentType: "invoice"|"settlement", documentId, amount }]`.
+  Validation rejects wrong direction or party for a supplied context, allocation
+  beyond the transaction's unallocated amount or the document's outstanding
+  balance, and totals above the transaction amount.
 - **Settlement** is the specialist's entitlement statement. `lines` snapshot each
   appointment's `serviceAmount`, `commissionPct` and `share`; totals are
   `totalRevenue`, `totalEntitlement`, `paid` (from outgoing allocations) and the
-  outstanding balance. Status flow: `pending` → `approved` → `partial`/`paid`,
-  with soft `cancelled`. Approval and cancellation are separate from creation.
-  Payments are ordinary outgoing transactions allocated to the settlement.
-- `GET /financial/audit` returns creation, edit, allocation, approval and
-  cancellation entries with actor and timestamp. Financial calculations live in
-  `src/lib/finance/calculations.ts` and are shared by UI and mock.
+  outstanding balance. `POST /settlements` accepts `contextSpecialistId` when
+  opened from a specialist profile. Status flow: `pending` → `approved` →
+  `partial`/`paid`, with soft `cancelled`. Approval and cancellation are
+  separate from creation. Payments are ordinary outgoing transactions allocated
+  to the settlement.
+- `GET /financial/audit` returns creation, edit, allocation, allocation
+  reversal, approval and cancellation entries with actor and timestamp.
+  Financial calculations live in `src/lib/finance/calculations.ts` and are shared
+  by UI and mock.
+
+**Financial workspace UX**
+
+- The sidebar exposes one **اسناد مالی** entry (`/financial-docs`) with primary
+  tabs for Transactions (incoming/outgoing secondary tabs), Invoices and
+  Settlements. Each tab keeps its own table, search, status/date filters, sorting
+  and pagination state while switching tabs. `/invoices` and `/settlements`
+  render the same unified workspace with the relevant tab preselected.
+- New invoice and settlement forms start with an empty document and an **افزودن
+  جلسه** action. Eligible sessions are fetched lazily and selected through a
+  searchable grouped-service modal; the document displays only chosen sessions
+  with direct Remove actions.
+- Document transaction sections start empty with **تخصیص تراکنش موجود** and
+  **ایجاد تراکنش جدید**. Existing transactions open in a searchable picker that
+  supports partial allocation amounts; no eligible transactions shows the empty
+  state and the create-new action.
+- Creation forms opened from a patient/specialist profile lock the person and
+  direction (or commission context) with a visible badge/disabled control and
+  send the context ID for backend validation. The central workspace keeps the
+  person selection editable.
+- Transaction form includes **تسویه کل مانده**, which fills the amount from the
+  selected patient's open invoice balances (incoming) or specialist's open
+  settlement balances (outgoing), while leaving the field editable.
 - See [section 5.4](#54-financial-projections) and
   [section 5.5](#55-invoice-allocations-and-settlements) for the rules.
 

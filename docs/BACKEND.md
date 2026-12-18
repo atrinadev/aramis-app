@@ -170,26 +170,34 @@ Appointment writes accept `serviceId?` (catalogue service) and `invoiceId?` /
 
 Invoice, Transaction and Settlement are separate entities:
 
-- **Invoice writes** accept `patientId`, `issuedAt`, `dueDate?`,
+- **Invoice writes** accept `patientId`, `contextPatientId?`, `issuedAt`, `dueDate?`,
   `appointmentIds[]`, `discountType` (`fixed`/`percent`), `discountValue`,
-  `notes?`, optional new `allocations: [{ transactionId, amount }]`. Lines are
-  derived from completed appointments; `subtotal`, `discount`, `total`, `paid`
-  and `status` are derived server-side. Removing a session releases it from the
-  invoice without deleting the appointment. `DELETE` only cancels the invoice
-  and preserves history.
+  `notes?`, optional new `allocations: [{ transactionId, amount }]` and optional
+  `removeAllocationIds[]`. Lines are derived from completed appointments;
+  `subtotal`, `discount`, `total`, `paid` and `status` are derived server-side.
+  Removing a session releases it from the invoice without deleting the
+  appointment. Removing an allocation only deletes the association; the
+  transaction and its unallocated balance are preserved. `DELETE` only cancels
+  the invoice and preserves history.
 - **Transaction writes** are immutable money movements. Body:
-  `direction` (`in`/`out`), `patientId?`, `specialistId?`, `counterpartyName?`,
-  `occurredAt`, `title`, `amount`, `method` (`cash`/`pos`/`online`/`transfer`/`card`/`other`),
+  `direction` (`in`/`out`), `patientId?`, `specialistId?`,
+  `contextPatientId?` / `contextSpecialistId?`, `counterpartyName?`, `occurredAt`,
+  `title`, `amount`, `method` (`cash`/`pos`/`online`/`transfer`/`card`/`other`),
   `notes?`, `createdBy?`, `allocations: [{ documentType: "invoice"|"settlement",
-  documentId, amount }]`. The server must derive document totals from
-  allocations and reject any allocation exceeding the transaction's unallocated
-  amount or the document's outstanding balance.
-- **Settlement writes** accept `specialistId`, `periodStart`, `periodEnd`,
-  `appointmentIds[]`, `notes?`, `createdBy?` and optional outgoing
-  `allocations`. The server snapshots `commissionPct` and `share` per line.
-  Creation starts in `pending`; approval/cancellation are separate `PATCH`
-  transitions. Payments are ordinary outgoing transactions allocated to the
-  settlement.
+  documentId, amount }]`. The server must validate context lock direction/party,
+  derive document totals from allocations and reject any allocation exceeding
+  the transaction's unallocated amount or the document's outstanding balance.
+- **Settlement writes** accept `specialistId`, `contextSpecialistId?`,
+  `periodStart`, `periodEnd`, `appointmentIds[]`, `notes?`, `createdBy?` and
+  optional outgoing `allocations`. The server snapshots `commissionPct` and
+  `share` per line. Creation starts in `pending`; approval/cancellation are
+  separate `PATCH` transitions. Payments are ordinary outgoing transactions
+  allocated to the settlement.
+
+The UI surface is a single unified `/financial-docs` workspace with independent
+Transactions / Invoices / Settlements tabs. Creation forms start empty and send
+eligible `appointmentIds` only after the modal picker; transaction allocations
+are also explicit drafts and never imply full allocation.
 
 Reads may include line arrays and allocation arrays so list/detail screens do
 not need extra requests. All totals and balances must be recomputed from the
